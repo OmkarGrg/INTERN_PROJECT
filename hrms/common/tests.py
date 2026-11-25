@@ -1,6 +1,7 @@
 
 from django.test import TestCase, RequestFactory
 from uuid import uuid4
+from unittest.mock import Mock
 from common.tenant import get_tenant_id
 
 
@@ -39,3 +40,16 @@ class TenantTest(TestCase):
         result = get_tenant_id(request)
 
         self.assertIsNone(result)
+
+    def test_get_tenant_id_from_authenticated_user(self):
+        request = self.factory.get("/")
+
+        user = Mock()
+        user.is_authenticated = True
+        user.tenant_id = self.tenant_id
+
+        request.user = user
+
+        result = get_tenant_id(request)
+
+        self.assertEqual(result, self.tenant_id)

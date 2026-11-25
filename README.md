@@ -1,88 +1,153 @@
 # HRMS – Human Resource Management System
 
 ## Project Overview
-This project is a Human Resource Management System (HRMS) developed using Django and Django REST Framework. It aims to manage employee information and support core HR operations.
+
+The Human Resource Management System (HRMS) is a web-based application developed using Django and PostgreSQL. The project aims to manage employee information and support different HR-related activities.
 
 ## Technologies Used
-- Python
-- Django
-- Django REST Framework
-- SQLite
-- Git and GitHub
+
+- **Backend:** Python, Django
+- **Database:** PostgreSQL 18.7
+- **Database Driver:** Psycopg 3
+- **Version Control:** Git and GitHub
+- **IDE:** Visual Studio Code
 
 ## Project Structure
+
 ```text
-hrms/
-├── common/
-├── people/
+INTERN_PROJECT/
+│
 ├── hrms/
-├── manage.py
-└── db.sqlite3
+│   ├── common/
+│   │   ├── migrations/
+│   │   ├── models.py
+│   │   ├── tenant.py
+│   │   └── tests.py
+│   │
+│   ├── people/
+│   │   ├── migrations/
+│   │   ├── models.py
+│   │   ├── views.py
+│   │   └── urls.py
+│   │
+│   ├── hrms/
+│   │   ├── settings.py
+│   │   └── urls.py
+│   │
+│   └── manage.py
+│
+└── README.md
 ```
 
 ## Completed Tasks
 
-### Day 1 – Project Setup
-- Created the Django project.
-- Created the `common` and `people` applications.
+### 1. Django Project Setup
+
+- Created the `common` and `people` Django applications.
+- Configured the project folder structure.
 - Registered the applications in Django settings.
-- Configured the `/v1/` API route.
-- Created and tested a sample API endpoint.
+- Configured API routes under `/v1/`.
+- Created and tested an initial People API endpoint.
 
-### Day 2 – Tenant Handling
-- Created an abstract `TenantModel` with `tenant_id`, `created_at`, and `updated_at` fields.
-- Created a helper function to retrieve the tenant ID from the `X-Tenant-Id` request header.
-- Added fallback logic to retrieve the tenant ID from an authenticated user when available.
-- Added unit tests for tenant ID handling.
+### 2. Tenant Model and Tenant ID Handling
 
-## Setup Instructions
+- Created a reusable abstract `TenantModel`.
+- Added `tenant_id`, `created_at`, and `updated_at` fields.
+- Implemented a `get_tenant_id()` helper function.
+- Added tenant identification through the `X-Tenant-Id` request header.
+- Added an authenticated-user fallback.
+- Created four unit tests, all of which passed.
 
-1. Clone the repository:
+### 3. PostgreSQL Database Setup
+
+- Installed PostgreSQL 18.7.
+- Created the `hrms_db` database.
+- Configured Django to use PostgreSQL.
+- Installed the Psycopg 3 database driver.
+- Created a Django `RunSQL` migration to enable the `btree_gist` extension.
+- Successfully applied and verified the migration.
+
+## Database Configuration
+
+The project uses PostgreSQL as its database.
+
+Database name: `hrms_db`
+
+The database connection is configured in `hrms/settings.py` using environment variables for sensitive credentials.
+
+## Installation and Setup
+
+### 1. Clone the Repository
+
 ```bash
-git clone <your-repository-url>
+git clone https://github.com/OmkarGrg/INTERN_PROJECT.git
+cd INTERN_PROJECT/hrms
 ```
 
-2. Navigate to the project folder:
-```bash
-cd hrms
-```
+### 2. Create a Virtual Environment
 
-3. Create and activate a virtual environment:
 ```bash
 python -m venv venv
 ```
 
-On Windows PowerShell:
+### 3. Activate the Virtual Environment
+
+For Windows PowerShell:
+
 ```powershell
 .\venv\Scripts\Activate.ps1
 ```
 
-4. Install dependencies:
+### 4. Install Dependencies
+
 ```bash
-pip install django djangorestframework
+pip install django "psycopg[binary]"
 ```
 
-5. Apply migrations:
+### 5. Configure Environment Variables
+
+For Windows PowerShell, set your database password and Django secret key:
+
+```powershell
+$env:DB_PASSWORD = "your_postgres_password"
+$env:DJANGO_SECRET_KEY = "your_django_secret_key"
+```
+
+### 6. Apply Database Migrations
+
 ```bash
 python manage.py migrate
 ```
 
-6. Run the development server:
+### 7. Run the Development Server
+
 ```bash
 python manage.py runserver
 ```
 
-## API Endpoint
+Open the following URL in your browser:
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/v1/` | Checks whether the People API is working |
+http://127.0.0.1:8000/v1/
 
 ## Running Tests
+
+To run the common application tests:
 
 ```bash
 python manage.py test common
 ```
 
+The tenant handling tests currently cover:
+
+- Tenant ID from request header.
+- Invalid tenant ID.
+- Missing tenant ID.
+- Tenant ID from an authenticated user.
+
+## GitHub Repository
+
+[HRMS Internship Project – GitHub](https://github.com/OmkarGrg/INTERN_PROJECT)
+
 ## Project Status
-The initial Django setup and basic tenant ID handling have been completed. Further employee models and REST API endpoints will be developed in upcoming tasks.
+
+The initial Django setup, tenant handling, and PostgreSQL database configuration tasks have been completed.

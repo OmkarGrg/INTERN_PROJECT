@@ -32,6 +32,13 @@ INTERN_PROJECT/
 │   │   ├── views.py
 │   │   └── urls.py
 │   │
+│   ├── employment/
+│   │   ├── migrations/
+│   │   ├── models.py
+│   │   ├── admin.py
+│   │   ├── views.py
+│   │   └── tests.py
+│   │
 │   ├── hrms/
 │   │   ├── settings.py
 │   │   └── urls.py
@@ -87,16 +94,70 @@ Created six tenant-aware database models in the `people` application:
 
 Implemented database-level constraints to maintain data accuracy and consistency.
 
-- **Check Constraints:** Validate values such as date ranges, nominee share percentages, and contact priorities.
+- **Check Constraints:** Validate values such as date ranges and nominee share percentages.
 - **Unique Constraints:** Prevent duplicate identity documents and bank account identifiers within a tenant, and duplicate emergency contact priorities for a person.
 - **Exclusion Constraints:** Prevent overlapping address periods and overlapping non-rejected bank account periods for the same person.
 
 ### 6. Database Migrations and Verification
 
-- Created Django migration files for the six models and their related changes.
+- Created Django migration files for the six People models and their related changes.
 - Successfully applied migrations to PostgreSQL.
-- Verified all `people` migrations using `showmigrations`.
+- Verified all People migrations using `showmigrations`.
 - Ran Django's system check successfully with no issues.
+
+### 7. Employment Model
+
+Created the `Employment` model in the new `employment` application.
+
+The model includes:
+
+- Employee number.
+- Employee type (Full Time, Part Time, Contract, Intern, Temporary).
+- Employment status (Active, Inactive, On Leave, Terminated).
+- Employment start and end dates.
+- Relationship with the `Person` model.
+- Tenant-specific unique employee numbers.
+
+### 8. Organization UUID References
+
+Added UUID fields to represent organization-related references:
+
+- `legal_entity_id`
+- `department_id`
+- `business_unit_id`
+- `location_id`
+
+These fields use UUID references without creating hard foreign-key relationships.
+
+### 9. Number Sequence Model
+
+Created the `NumberSequence` model to manage employee number sequences.
+
+The model includes:
+
+- `name` – identifies the sequence.
+- `prefix` – defines the employee number prefix.
+- `current_number` – stores the current sequence value.
+- `padding` – defines the number of digits.
+
+Implemented a `generate_next_number()` method using database transactions and row locking to safely increment the sequence.
+
+Example generated employee numbers:
+
+```text
+EMP0001
+EMP0002
+EMP0003
+```
+
+### 10. Employment Migrations and Verification
+
+- Created and applied the initial Employment migration.
+- Created the `employment_employment` and `employment_number_sequence` database tables.
+- Registered Employment and NumberSequence in Django Admin.
+- Verified the Employment migrations successfully.
+- Tested automatic employee number generation.
+- Confirmed that Django reported no missing migrations.
 
 ## Database Configuration
 
@@ -199,8 +260,4 @@ The system check completed successfully with no issues.
 
 [HRMS Internship Project – GitHub](https://github.com/OmkarGrg/INTERN_PROJECT)
 
-## Project Status
 
-The initial Django setup, tenant handling, PostgreSQL database configuration, employee personal information models, database constraints, and migrations have been completed through Day 2.
-
-Development of the HRMS project is ongoing.

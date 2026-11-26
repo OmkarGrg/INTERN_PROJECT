@@ -17,6 +17,8 @@ The Human Resource Management System (HRMS) is a web-based application developed
 ```text
 INTERN_PROJECT/
 │
+├── venv/
+│
 ├── hrms/
 │   ├── common/
 │   │   ├── migrations/
@@ -36,6 +38,7 @@ INTERN_PROJECT/
 │   │
 │   └── manage.py
 │
+├── .gitignore
 └── README.md
 ```
 
@@ -55,7 +58,7 @@ INTERN_PROJECT/
 - Added `tenant_id`, `created_at`, and `updated_at` fields.
 - Implemented a `get_tenant_id()` helper function.
 - Added tenant identification through the `X-Tenant-Id` request header.
-- Added an authenticated-user fallback.
+- Implemented an authenticated-user fallback.
 - Created four unit tests, all of which passed.
 
 ### 3. PostgreSQL Database Setup
@@ -67,11 +70,41 @@ INTERN_PROJECT/
 - Created a Django `RunSQL` migration to enable the `btree_gist` extension.
 - Successfully applied and verified the migration.
 
+### 4. Employee Personal Information Models
+
+Created six tenant-aware database models in the `people` application:
+
+| Model | Description |
+|---|---|
+| Person | Stores employee personal information. |
+| IdentityDocument | Stores identity document details such as citizenship and passport information. |
+| Address | Stores permanent, temporary, and mailing addresses. |
+| EmergencyContact | Stores emergency contact information. |
+| Dependant | Stores employee dependant and nominee information. |
+| BankAccount | Stores employee bank account details. |
+
+### 5. Database Constraints
+
+Implemented database-level constraints to maintain data accuracy and consistency.
+
+- **Check Constraints:** Validate values such as date ranges, nominee share percentages, and contact priorities.
+- **Unique Constraints:** Prevent duplicate identity documents and bank account identifiers within a tenant, and duplicate emergency contact priorities for a person.
+- **Exclusion Constraints:** Prevent overlapping address periods and overlapping non-rejected bank account periods for the same person.
+
+### 6. Database Migrations and Verification
+
+- Created Django migration files for the six models and their related changes.
+- Successfully applied migrations to PostgreSQL.
+- Verified all `people` migrations using `showmigrations`.
+- Ran Django's system check successfully with no issues.
+
 ## Database Configuration
 
 The project uses PostgreSQL as its database.
 
-Database name: `hrms_db`
+- **Database Name:** `hrms_db`
+- **Database Server:** PostgreSQL 18.7
+- **Database Driver:** Psycopg 3
 
 The database connection is configured in `hrms/settings.py` using environment variables for sensitive credentials.
 
@@ -81,7 +114,7 @@ The database connection is configured in `hrms/settings.py` using environment va
 
 ```bash
 git clone https://github.com/OmkarGrg/INTERN_PROJECT.git
-cd INTERN_PROJECT/hrms
+cd INTERN_PROJECT
 ```
 
 ### 2. Create a Virtual Environment
@@ -106,22 +139,30 @@ pip install django "psycopg[binary]"
 
 ### 5. Configure Environment Variables
 
-For Windows PowerShell, set your database password and Django secret key:
+For Windows PowerShell, set your PostgreSQL password and Django secret key:
 
 ```powershell
 $env:DB_PASSWORD = "your_postgres_password"
 $env:DJANGO_SECRET_KEY = "your_django_secret_key"
 ```
 
-### 6. Apply Database Migrations
+### 6. Navigate to the Django Project
 
-```bash
+```powershell
+cd hrms
+```
+
+### 7. Apply Database Migrations
+
+Make sure the PostgreSQL database `hrms_db` exists, then run:
+
+```powershell
 python manage.py migrate
 ```
 
-### 7. Run the Development Server
+### 8. Run the Development Server
 
-```bash
+```powershell
 python manage.py runserver
 ```
 
@@ -133,7 +174,7 @@ http://127.0.0.1:8000/v1/
 
 To run the common application tests:
 
-```bash
+```powershell
 python manage.py test common
 ```
 
@@ -144,10 +185,22 @@ The tenant handling tests currently cover:
 - Missing tenant ID.
 - Tenant ID from an authenticated user.
 
+## Django System Check
+
+To check the project configuration:
+
+```powershell
+python manage.py check
+```
+
+The system check completed successfully with no issues.
+
 ## GitHub Repository
 
 [HRMS Internship Project – GitHub](https://github.com/OmkarGrg/INTERN_PROJECT)
 
 ## Project Status
 
-The initial Django setup, tenant handling, and PostgreSQL database configuration tasks have been completed.
+The initial Django setup, tenant handling, PostgreSQL database configuration, employee personal information models, database constraints, and migrations have been completed through Day 2.
+
+Development of the HRMS project is ongoing.

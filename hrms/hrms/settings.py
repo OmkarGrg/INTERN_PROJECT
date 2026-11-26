@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'people','common','hrms',
+    'django.contrib.postgres',
     
 ]
 

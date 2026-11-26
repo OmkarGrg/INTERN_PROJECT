@@ -40,7 +40,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'people','common','hrms',
     'django.contrib.postgres',
-    
+    'employment',
 ]
 
 MIDDLEWARE = [

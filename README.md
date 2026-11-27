@@ -9,6 +9,8 @@ The Human Resource Management System (HRMS) is a web-based application developed
 - **Backend:** Python, Django
 - **Database:** PostgreSQL 18.7
 - **Database Driver:** Psycopg 3
+- **Encryption Library:** Cryptography (Fernet)
+- **Hashing:** Python HMAC and SHA-256
 - **Version Control:** Git and GitHub
 - **IDE:** Visual Studio Code
 
@@ -22,6 +24,7 @@ INTERN_PROJECT/
 ├── hrms/
 │   ├── common/
 │   │   ├── migrations/
+│   │   ├── crypto.py
 │   │   ├── models.py
 │   │   ├── tenant.py
 │   │   └── tests.py
@@ -156,8 +159,42 @@ EMP0003
 - Created the `employment_employment` and `employment_number_sequence` database tables.
 - Registered Employment and NumberSequence in Django Admin.
 - Verified the Employment migrations successfully.
-- Tested automatic employee number generation.
+- Tested employee number generation.
 - Confirmed that Django reported no missing migrations.
+
+### 11. Encryption and HMAC Blind Index Helpers
+
+Created `common/crypto.py` to provide helper functions for handling sensitive employee information.
+
+Implemented three helper functions:
+
+**Encryption – `encrypt_value()`**
+
+- Uses the Fernet encryption library.
+- Converts readable text into encrypted text.
+- Requires an encryption key.
+
+**Decryption – `decrypt_value()`**
+
+- Uses Fernet to decrypt encrypted values.
+- Restores the original readable text.
+- Requires the same encryption key used during encryption.
+
+**HMAC Blind Index – `generate_blind_index()`**
+
+- Uses HMAC with SHA-256.
+- Generates a deterministic blind index from a value.
+- Uses a separate HMAC key.
+- Produces the same index for the same input and key.
+
+Tested the helpers successfully:
+
+- Verified encryption produces encrypted text.
+- Verified decryption restores the original value.
+- Verified blind-index generation.
+- Confirmed that repeated generation with the same input and key produces the same result.
+
+**Note:** These are initial helper implementations. Real Key Management Service (KMS) integration is part of the backlog and has not been implemented yet. Test keys are not intended for production use.
 
 ## Database Configuration
 
@@ -194,8 +231,8 @@ For Windows PowerShell:
 
 ### 4. Install Dependencies
 
-```bash
-pip install django "psycopg[binary]"
+```powershell
+python -m pip install django "psycopg[binary]" cryptography
 ```
 
 ### 5. Configure Environment Variables
@@ -259,5 +296,3 @@ The system check completed successfully with no issues.
 ## GitHub Repository
 
 [HRMS Internship Project – GitHub](https://github.com/OmkarGrg/INTERN_PROJECT)
-
-

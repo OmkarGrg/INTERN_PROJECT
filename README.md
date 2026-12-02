@@ -4,9 +4,12 @@
 
 The Human Resource Management System (HRMS) is a web-based application developed using Django and PostgreSQL. The project aims to manage employee information and support different HR-related activities.
 
+This project is being developed as part of an internship.
+
 ## Technologies Used
 
 - **Backend:** Python, Django
+- **API Framework:** Django REST Framework
 - **Database:** PostgreSQL 18.7
 - **Database Driver:** Psycopg 3
 - **Encryption Library:** Cryptography (Fernet)
@@ -32,20 +35,21 @@ INTERN_PROJECT/
 │   ├── people/
 │   │   ├── migrations/
 │   │   ├── models.py
+│   │   ├── serializers.py
 │   │   ├── views.py
-│   │   └── urls.py
+│   │   ├── urls.py
+│   │   └── tests.py
 │   │
 │   ├── employment/
 │   │   ├── migrations/
 │   │   ├── models.py
-│   │   ├── admin.py
-│   │   ├── views.py
-│   │   └── tests.py
+│   │   └── admin.py
 │   │
 │   ├── hrms/
 │   │   ├── settings.py
 │   │   └── urls.py
 │   │
+│   ├── db.sqlite3
 │   └── manage.py
 │
 ├── .gitignore
@@ -69,7 +73,7 @@ INTERN_PROJECT/
 - Implemented a `get_tenant_id()` helper function.
 - Added tenant identification through the `X-Tenant-Id` request header.
 - Implemented an authenticated-user fallback.
-- Created four unit tests, all of which passed.
+- Created and tested tenant handling functionality.
 
 ### 3. PostgreSQL Database Setup
 
@@ -105,30 +109,41 @@ Implemented database-level constraints to maintain data accuracy and consistency
 
 - Created Django migration files for the six People models and their related changes.
 - Successfully applied migrations to PostgreSQL.
-- Verified all People migrations using `showmigrations`.
+- Verified People migrations using `showmigrations`.
 - Ran Django's system check successfully with no issues.
 
 ### 7. Employment Model
 
-Created the `Employment` model in the new `employment` application.
+Created and updated the `Employment` model in the `employment` application.
 
 The model includes:
 
 - Employee number.
-- Employee type (Full Time, Part Time, Contract, Intern, Temporary).
-- Employment status (Active, Inactive, On Leave, Terminated).
-- Employment start and end dates.
+- Worker type (Permanent, Probation, Contract, Time Bound, Casual, Part Time, Intern, Consultant).
+- Employment status (Pending Approval, Pre Hire, Active, Suspended, Notice, Terminated, Cancelled).
+- Hire date and original hire date.
+- Probation end date.
+- Confirmation date.
+- Contract end date.
+- Notice period.
+- Work email and phone.
 - Relationship with the `Person` model.
-- Tenant-specific unique employee numbers.
+- Organization-related UUID references.
+- FTE and cost allocation.
+- Custom JSON data.
+- External ID and reason code.
+- Primary employment indicator.
 
 ### 8. Organization UUID References
 
-Added UUID fields to represent organization-related references:
+Added UUID fields for organization-related references:
 
 - `legal_entity_id`
-- `department_id`
-- `business_unit_id`
+- `position_id`
 - `location_id`
+- `manager_employment_id`
+- `grade_id`
+- `user_id`
 
 These fields use UUID references without creating hard foreign-key relationships.
 
@@ -143,23 +158,27 @@ The model includes:
 - `current_number` – stores the current sequence value.
 - `padding` – defines the number of digits.
 
-Implemented a `generate_next_number()` method using database transactions and row locking to safely increment the sequence.
+Implemented a `generate_next_number(year)` method using database transactions and row locking to safely increment the sequence.
 
-Example generated employee numbers:
+Employee numbers follow this format:
 
 ```text
-EMP0001
-EMP0002
-EMP0003
+NP-2026-00001
+NP-2026-00002
+NP-2026-00003
 ```
+
+The sequence is maintained separately for each tenant.
 
 ### 10. Employment Migrations and Verification
 
-- Created and applied the initial Employment migration.
-- Created the `employment_employment` and `employment_number_sequence` database tables.
+- Created and applied Employment migrations.
+- Added the `PRE_HIRE` employment status.
+- Added employment date and job-related fields.
+- Added database constraints for primary employment and FTE.
+- Added the employee `reason_code` field.
 - Registered Employment and NumberSequence in Django Admin.
 - Verified the Employment migrations successfully.
-- Tested employee number generation.
 - Confirmed that Django reported no missing migrations.
 
 ### 11. Encryption and HMAC Blind Index Helpers
@@ -196,6 +215,85 @@ Tested the helpers successfully:
 
 **Note:** These are initial helper implementations. Real Key Management Service (KMS) integration is part of the backlog and has not been implemented yet. Test keys are not intended for production use.
 
+### 12. Employee Hire Serializers and API (Day 3–4)
+
+Implemented employee hire serializers using Django REST Framework.
+
+**Serializers created:**
+
+- `IdentityDocumentSerializer`
+- `PersonHireSerializer`
+- `EmploymentHireSerializer`
+- `JobHireSerializer`
+- `EmployeeHireSerializer`
+
+These serializers handle nested employee information and validate the submitted hire payload.
+
+**Employee Hire API**
+
+Implemented the endpoint:
+
+```text
+POST /v1/employees/
+```
+
+The endpoint accepts a nested employee hire payload containing:
+
+- Personal information.
+- Identity documents.
+- Employment details.
+- Job information.
+- Reason code.
+- Custom JSON data.
+
+**Idempotency-Key Handling**
+
+Implemented request idempotency to prevent duplicate employee creation when a request is submitted more than once.
+
+- Requires an `Idempotency-Key` request header.
+- Stores request information for each tenant.
+- Returns the original response when the same key and payload are submitted again.
+- Returns HTTP 409 when the same key is reused with a different payload.
+- Stores the original response and HTTP status for repeated requests.
+
+**Employee Number Generation**
+
+- Generates employee numbers automatically.
+- Uses the format `NP-YYYY-00001`.
+- Maintains a separate number sequence for each tenant.
+- Uses database transactions and row locking.
+
+**Employment Status Handling**
+
+- Automatically assigns `PRE_HIRE` when the hire date is in the future.
+- Assigns `ACTIVE` when the hire date is today or earlier.
+
+**Validation and Duplicate Checks**
+
+- Added employee name validation.
+- Added age validation.
+- Added hire date validation.
+- Added probation period validation.
+- Added phone number format validation.
+- Added Nepal PAN number validation and normalization.
+- Added duplicate identity document checks using HMAC blind indexes.
+
+**Testing Results**
+
+The following checks completed successfully:
+
+| Test | Result |
+|---|---|
+| Django system check | Passed |
+| Migration check | No changes detected |
+| Full project test suite | 15 tests passed |
+
+**Pending Work:**
+
+- Compensation schema implementation.
+- Additional tenant-specific validation rules.
+- Further organization reference validation.
+
 ## Database Configuration
 
 The project uses PostgreSQL as its database.
@@ -217,7 +315,7 @@ cd INTERN_PROJECT
 
 ### 2. Create a Virtual Environment
 
-```bash
+```powershell
 python -m venv venv
 ```
 
@@ -232,17 +330,21 @@ For Windows PowerShell:
 ### 4. Install Dependencies
 
 ```powershell
-python -m pip install django "psycopg[binary]" cryptography
+python -m pip install django djangorestframework "psycopg[binary]" cryptography
 ```
 
 ### 5. Configure Environment Variables
 
-For Windows PowerShell, set your PostgreSQL password and Django secret key:
+Configure the required environment variables in PowerShell:
 
 ```powershell
 $env:DB_PASSWORD = "your_postgres_password"
 $env:DJANGO_SECRET_KEY = "your_django_secret_key"
+$env:HRMS_ENCRYPTION_KEY = "your_fernet_encryption_key"
+$env:HRMS_HMAC_KEY = "your_hmac_key"
 ```
+
+Use your own generated keys. Do not commit passwords or secret keys to GitHub.
 
 ### 6. Navigate to the Django Project
 
@@ -266,7 +368,9 @@ python manage.py runserver
 
 Open the following URL in your browser:
 
+```text
 http://127.0.0.1:8000/v1/
+```
 
 ## Running Tests
 
@@ -276,12 +380,17 @@ To run the common application tests:
 python manage.py test common
 ```
 
-The tenant handling tests currently cover:
+To run the People application tests:
 
-- Tenant ID from request header.
-- Invalid tenant ID.
-- Missing tenant ID.
-- Tenant ID from an authenticated user.
+```powershell
+python manage.py test people
+```
+
+To run all project tests:
+
+```powershell
+python manage.py test
+```
 
 ## Django System Check
 
@@ -291,7 +400,13 @@ To check the project configuration:
 python manage.py check
 ```
 
-The system check completed successfully with no issues.
+To check whether any model migrations are missing:
+
+```powershell
+python manage.py makemigrations --check --dry-run
+```
+
+The latest full project test run completed successfully with 15 tests passing.
 
 ## GitHub Repository
 

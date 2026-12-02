@@ -36,6 +36,9 @@ INTERN_PROJECT/
 │   │   ├── migrations/
 │   │   ├── models.py
 │   │   ├── serializers.py
+│   │   ├── record_serializers.py
+│   │   ├── record_views.py
+│   │   ├── api_errors.py
 │   │   ├── views.py
 │   │   ├── urls.py
 │   │   └── tests.py
@@ -385,6 +388,44 @@ Both requests need the `X-Tenant-Id` header.
 
 **Cursor pagination:** 20 records per page. Use `page_size` to change it (maximum 100). Open the `next` or `previous` URL to move between pages.
 
+## Personal Details and Records API
+
+All requests need the `X-Tenant-Id` header. `<id>` is the employee id.
+
+| Request | Result |
+|---|---|
+| `GET /v1/employees/<id>/personal/` | Personal details |
+| `PATCH /v1/employees/<id>/personal/` | Change personal details |
+
+Five record types belong to the employee. Each has the same requests:
+
+| Record | URL |
+|---|---|
+| Address | `/v1/employees/<id>/addresses/` |
+| Emergency contact | `/v1/employees/<id>/emergency-contacts/` |
+| Dependant | `/v1/employees/<id>/dependants/` |
+| Identity document | `/v1/employees/<id>/identity-documents/` |
+| Bank account | `/v1/employees/<id>/bank-accounts/` |
+
+| Request | Result |
+|---|---|
+| `GET <url>` | List (`{"results": [...]}`) |
+| `POST <url>` | Create |
+| `GET <url><record_id>/` | One record |
+| `PATCH <url><record_id>/` | Change some fields |
+| `DELETE <url><record_id>/` | Delete (204) |
+
+**Rules**
+
+- `PUT` is not allowed. Use `PATCH`.
+- Personal details have a `version`. Send `version` with a PATCH to stop two people overwriting each other. An old version gives `409 people.version_conflict`.
+- Date of birth (person and dependant) is stored encrypted. It is returned as `date_of_birth`.
+- Identity numbers and bank account numbers are stored encrypted and are never returned. Only the last 4 characters (`number_last4`, `account_number_last4`) are shown.
+- Nepal PAN numbers are cleaned before the duplicate check, so `123-456-789` and `123456789` are the same number.
+- `verified_status` and bank account `status` cannot be set through this API.
+- Nominee shares of one person cannot add up to more than 100.
+- Errors: `400` bad data or missing tenant, `404` employee or record not found, `409` conflict (overlapping dates, duplicate number, repeated emergency priority).
+
 ## Running Tests
 
 To run the common application tests:
@@ -419,7 +460,7 @@ To check whether any model migrations are missing:
 python manage.py makemigrations --check --dry-run
 ```
 
-The latest full project test run completed successfully with 26 tests passing.
+The latest full project test run completed successfully with 75 tests passing.
 
 ## GitHub Repository
 

@@ -330,7 +330,7 @@ For Windows PowerShell:
 ### 4. Install Dependencies
 
 ```powershell
-python -m pip install django djangorestframework "psycopg[binary]" cryptography
+python -m pip install django djangorestframework django-filter "psycopg[binary]" cryptography
 ```
 
 ### 5. Configure Environment Variables
@@ -372,6 +372,19 @@ Open the following URL in your browser:
 http://127.0.0.1:8000/v1/
 ```
 
+## Employee List and Detail API
+
+Both requests need the `X-Tenant-Id` header.
+
+| Request | Result |
+|---|---|
+| `GET /v1/employees/` | Employee list, newest first |
+| `GET /v1/employees/<id>/` | One employee |
+
+**Filters:** `status`, `worker_type`, `employee_number`, `name`, `hire_date_from`, `hire_date_to`, `legal_entity_id`, `position_id`, `location_id`, `manager_employment_id`, `grade_id`
+
+**Cursor pagination:** 20 records per page. Use `page_size` to change it (maximum 100). Open the `next` or `previous` URL to move between pages.
+
 ## Running Tests
 
 To run the common application tests:
@@ -406,7 +419,7 @@ To check whether any model migrations are missing:
 python manage.py makemigrations --check --dry-run
 ```
 
-The latest full project test run completed successfully with 15 tests passing.
+The latest full project test run completed successfully with 26 tests passing.
 
 ## GitHub Repository
 

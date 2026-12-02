@@ -511,3 +511,59 @@ class EmployeeHireSerializer(serializers.Serializer):
         )
 
         return employment
+
+
+class PersonSummarySerializer(serializers.ModelSerializer):
+    # Only safe fields. Never add encrypted or blind-index fields here.
+    class Meta:
+        model = Person
+        fields = [
+            "id",
+            "given_name",
+            "middle_name",
+            "family_name",
+            "preferred_name",
+        ]
+
+
+class EmployeeListSerializer(serializers.ModelSerializer):
+    person = PersonSummarySerializer(read_only=True)
+
+    class Meta:
+        model = Employment
+        fields = [
+            "id",
+            "employee_number",
+            "person",
+            "worker_type",
+            "status",
+            "hire_date",
+        ]
+
+
+class EmployeeDetailSerializer(EmployeeListSerializer):
+
+    class Meta(EmployeeListSerializer.Meta):
+        fields = EmployeeListSerializer.Meta.fields + [
+            "original_hire_date",
+            "probation_end_date",
+            "confirmation_date",
+            "contract_end_date",
+            "notice_period_days",
+            "work_email",
+            "work_phone",
+            "user_id",
+            "legal_entity_id",
+            "position_id",
+            "location_id",
+            "manager_employment_id",
+            "grade_id",
+            "fte",
+            "cost_allocation",
+            "custom",
+            "external_id",
+            "reason_code",
+            "is_primary",
+            "created_at",
+            "updated_at",
+        ]

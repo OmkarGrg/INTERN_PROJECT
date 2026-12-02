@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     'people','common','hrms',
     'django.contrib.postgres',
     'employment','rest_framework',
+    'django_filters',
 ]
 
 MIDDLEWARE = [

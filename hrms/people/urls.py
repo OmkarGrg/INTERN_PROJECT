@@ -9,4 +9,9 @@ urlpatterns = [
         views.EmployeeHireView.as_view(),
         name='employee-hire'
     ),
+    path(
+        'employees/<int:pk>/',
+        views.EmployeeDetailView.as_view(),
+        name='employee-detail'
+    ),
 ]

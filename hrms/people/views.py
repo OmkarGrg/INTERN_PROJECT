@@ -4,18 +4,26 @@ import json
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
+from django_filters.rest_framework import DjangoFilterBackend
 
-from rest_framework.views import APIView
+from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.response import Response
 from rest_framework import status
 
 from common.models import IdempotencyRecord
 from common.tenant import get_tenant_id
 from common.crypto import generate_blind_index
+from employment.models import Employment
 
+from .filters import EmployeeFilter
 from .models import IdentityDocument
-from .serializers import EmployeeHireSerializer
+from .pagination import EmployeeCursorPagination
+from .serializers import (
+    EmployeeDetailSerializer,
+    EmployeeHireSerializer,
+    EmployeeListSerializer,
+)
 
 
 class DuplicateIdentityError(Exception):
@@ -29,20 +37,51 @@ def api_home(request):
     })
 
 
-class EmployeeHireView(APIView):
+def tenant_required_response():
+    return Response(
+        {
+            "error": "common.tenant_required",
+            "message": "A valid X-Tenant-Id header is required."
+        },
+        status=status.HTTP_400_BAD_REQUEST
+    )
+
+
+class TenantEmployeeMixin:
+    """Limit employee queries to the tenant of the request."""
+
+    def get_queryset(self):
+        tenant_id = get_tenant_id(self.request)
+
+        if not tenant_id:
+            return Employment.objects.none()
+
+        return Employment.objects.filter(
+            tenant_id=tenant_id,
+            person__tenant_id=tenant_id
+        ).select_related("person")
+
+
+class EmployeeHireView(TenantEmployeeMixin, ListAPIView):
+    """GET lists employees. POST hires a new employee."""
+
+    serializer_class = EmployeeListSerializer
+    pagination_class = EmployeeCursorPagination
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = EmployeeFilter
+
+    def list(self, request, *args, **kwargs):
+        if not get_tenant_id(request):
+            return tenant_required_response()
+
+        return super().list(request, *args, **kwargs)
 
     def post(self, request):
         # Get tenant ID from the request.
         tenant_id = get_tenant_id(request)
 
         if not tenant_id:
-            return Response(
-                {
-                    "error": "common.tenant_required",
-                    "message": "A valid X-Tenant-Id header is required."
-                },
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return tenant_required_response()
 
         # Require the Idempotency-Key header.
         idempotency_key = request.headers.get("Idempotency-Key")
@@ -228,3 +267,27 @@ class EmployeeHireView(APIView):
                 },
                 status=status.HTTP_409_CONFLICT
             )
+
+
+class EmployeeDetailView(TenantEmployeeMixin, RetrieveAPIView):
+    """GET one employee of the current tenant."""
+
+    serializer_class = EmployeeDetailSerializer
+
+    def retrieve(self, request, *args, **kwargs):
+        if not get_tenant_id(request):
+            return tenant_required_response()
+
+        try:
+            employee = self.get_object()
+        except Http404:
+            # Same reply for "missing" and "belongs to another tenant".
+            return Response(
+                {
+                    "error": "people.employee_not_found",
+                    "message": "Employee not found."
+                },
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        return Response(self.get_serializer(employee).data)

@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from employment.models import Employment
-from people.models import IdentityDocument
+from people.models import IdentityDocument, Person
 
 
 @override_settings(
@@ -286,3 +286,168 @@ class EmployeeHireAPITests(TestCase):
             ).count(),
             1
         )
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class EmployeeReadAPITests(TestCase):
+
+    def setUp(self):
+        self.client = APIClient()
+        self.tenant_id = uuid4()
+        self.other_tenant_id = uuid4()
+
+        self.ram = self.make_employee(
+            self.tenant_id, "Ram", "NP-2026-00001",
+            worker_type="INTERN", status="ACTIVE", hire_date="2026-01-10"
+        )
+        self.sita = self.make_employee(
+            self.tenant_id, "Sita", "NP-2026-00002",
+            worker_type="PERMANENT", status="PRE_HIRE",
+            hire_date="2026-12-15"
+        )
+        self.other = self.make_employee(
+            self.other_tenant_id, "Hari", "NP-2026-00001"
+        )
+
+    def make_employee(self, tenant_id, name, number, worker_type="INTERN",
+                      status="ACTIVE", hire_date="2026-01-10"):
+        person = Person.objects.create(
+            tenant_id=tenant_id,
+            given_name=name,
+            date_of_birth_enc="secret-value"
+        )
+
+        return Employment.objects.create(
+            tenant_id=tenant_id,
+            person=person,
+            employee_number=number,
+            worker_type=worker_type,
+            status=status,
+            hire_date=hire_date
+        )
+
+    def get(self, url, params=None):
+        return self.client.get(
+            url,
+            params,
+            HTTP_X_TENANT_ID=str(self.tenant_id)
+        )
+
+    def ids(self, response):
+        self.assertEqual(response.status_code, 200)
+        return [item["id"] for item in response.data["results"]]
+
+    def test_list_shows_only_own_tenant_newest_first(self):
+        response = self.get("/v1/employees/")
+
+        self.assertEqual(self.ids(response), [self.sita.id, self.ram.id])
+        self.assertNotIn("secret-value", response.content.decode())
+
+    def test_filters(self):
+        cases = [
+            ({"status": "ACTIVE"}, [self.ram.id]),
+            ({"worker_type": "PERMANENT"}, [self.sita.id]),
+            ({"employee_number": "NP-2026-00001"}, [self.ram.id]),
+            ({"name": "sit"}, [self.sita.id]),
+            ({"name": "Hari"}, []),
+            ({"hire_date_from": "2026-12-01"}, [self.sita.id]),
+            ({"hire_date_to": "2026-01-31"}, [self.ram.id]),
+        ]
+
+        for params, expected in cases:
+            with self.subTest(params=params):
+                response = self.get("/v1/employees/", params)
+                self.assertEqual(self.ids(response), expected)
+
+    def test_invalid_filter_value_is_rejected(self):
+        for params in (
+            {"status": "WRONG"},
+            {"hire_date_from": "abc"},
+            {"position_id": "abc"},
+        ):
+            with self.subTest(params=params):
+                response = self.get("/v1/employees/", params)
+                self.assertEqual(response.status_code, 400)
+
+    def test_cursor_pagination(self):
+        first = self.get("/v1/employees/", {"page_size": 1})
+
+        self.assertEqual(self.ids(first), [self.sita.id])
+        self.assertIsNone(first.data["previous"])
+        self.assertIn("cursor=", first.data["next"])
+
+        second = self.get(first.data["next"])
+
+        self.assertEqual(self.ids(second), [self.ram.id])
+        self.assertIsNone(second.data["next"])
+
+        back = self.get(second.data["previous"])
+
+        self.assertEqual(self.ids(back), [self.sita.id])
+
+    def test_cursor_pagination_with_equal_created_times(self):
+        Employment.objects.update(created_at=self.ram.created_at)
+        url = "/v1/employees/?page_size=1"
+        seen = []
+
+        while url:
+            response = self.get(url)
+            seen += self.ids(response)
+            url = response.data["next"]
+
+        self.assertEqual(seen, [self.sita.id, self.ram.id])
+
+    def test_page_size_has_a_limit(self):
+        for number in range(3, 104):
+            self.make_employee(
+                self.tenant_id, "Test", f"NP-2026-{number:05d}"
+            )
+
+        response = self.get("/v1/employees/", {"page_size": 1000})
+
+        self.assertEqual(len(self.ids(response)), 100)
+
+    def test_list_does_not_query_once_per_employee(self):
+        with self.assertNumQueries(1):
+            self.get("/v1/employees/")
+
+    def test_detail(self):
+        response = self.get(f"/v1/employees/{self.ram.id}/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["employee_number"], "NP-2026-00001")
+        self.assertEqual(response.data["person"]["given_name"], "Ram")
+        self.assertNotIn("secret-value", response.content.decode())
+
+    def test_detail_hides_other_tenant_and_missing_employee(self):
+        for pk in (self.other.id, 999999):
+            with self.subTest(pk=pk):
+                response = self.get(f"/v1/employees/{pk}/")
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(
+                    response.data["error"],
+                    "people.employee_not_found"
+                )
+
+    def test_tenant_header_is_required(self):
+        for url in ("/v1/employees/", f"/v1/employees/{self.ram.id}/"):
+            for headers in ({}, {"HTTP_X_TENANT_ID": "bad"}):
+                with self.subTest(url=url, headers=headers):
+                    response = self.client.get(url, **headers)
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(
+                        response.data["error"],
+                        "common.tenant_required"
+                    )
+
+    def test_browser_view_works(self):
+        for url in ("/v1/employees/", f"/v1/employees/{self.ram.id}/"):
+            for headers, code in (
+                ({}, 400),
+                ({"HTTP_X_TENANT_ID": str(self.tenant_id)}, 200),
+            ):
+                with self.subTest(url=url, code=code):
+                    response = self.client.get(
+                        url, HTTP_ACCEPT="text/html", **headers
+                    )
+                    self.assertEqual(response.status_code, code)

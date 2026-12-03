@@ -297,6 +297,51 @@ The following checks completed successfully:
 - Additional tenant-specific validation rules.
 - Further organization reference validation.
 
+### 15. Standard API Errors (Day 6)
+
+Added one standard error format for the API.
+
+```json
+{"error": "people.employee_not_found", "message": "Employee not found."}
+```
+
+- Every error from `/v1/` has an `error` code and a `message`.
+- A custom exception handler (`common/exceptions.py`) adds codes to the standard Django REST Framework errors.
+- Unknown URLs under `/v1/` return a JSON 404.
+- Field validation errors (HTTP 400) keep the normal format: `{"field_name": ["message"]}`.
+
+**Error Codes**
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `common.tenant_required` | `X-Tenant-Id` header is missing or not a UUID |
+| 400 | `common.idempotency_key_required` | `Idempotency-Key` header is missing on hire |
+| 400 | `common.invalid_idempotency_key` | `Idempotency-Key` header is not valid |
+| 400 | `common.malformed_request` | Request body is not valid JSON |
+| 401 | `common.not_authenticated` | Login required (login is not added yet) |
+| 403 | `common.forbidden` | No permission (permissions are not added yet) |
+| 404 | `people.employee_not_found` | Employee does not exist or belongs to another tenant |
+| 404 | `people.record_not_found` | Address, contact, dependant, document or bank account not found |
+| 404 | `common.not_found` | URL does not exist |
+| 405 | `common.method_not_allowed` | Request method is not allowed for this URL |
+| 406 | `common.not_acceptable` | Response format cannot be provided |
+| 409 | `common.idempotency_conflict` | Same `Idempotency-Key` used with a different payload |
+| 409 | `common.request_in_progress` | Same `Idempotency-Key` is still being processed |
+| 409 | `common.database_conflict` | Database conflict with no more specific code |
+| 409 | `people.duplicate_identity` | Identity document already exists |
+| 409 | `people.duplicate_bank_account` | Bank account already exists |
+| 409 | `people.address_overlap` | Address dates overlap another address of the same type |
+| 409 | `people.bank_account_overlap` | Bank account dates overlap another active account |
+| 409 | `people.emergency_priority_taken` | Emergency contact priority already used |
+| 409 | `people.version_conflict` | Personal details changed by someone else |
+| 415 | `common.unsupported_media_type` | Request is not JSON |
+| 429 | `common.rate_limited` | Too many requests |
+| 500 | `common.server_error` | Server error |
+
+**Pending Work:**
+
+- V-CHR validation rules (V-CHR-01, 02, 03, 04, 05, 09, 13, 16). The rule list was not available, so these are not built yet.
+
 ## Database Configuration
 
 The project uses PostgreSQL as its database.
@@ -460,7 +505,7 @@ To check whether any model migrations are missing:
 python manage.py makemigrations --check --dry-run
 ```
 
-The latest full project test run completed successfully with 75 tests passing.
+The latest full project test run completed successfully with 87 tests passing.
 
 ## GitHub Repository
 

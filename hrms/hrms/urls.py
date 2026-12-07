@@ -21,3 +21,6 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('v1/', include('people.urls')),
 ]
+
+handler404 = 'common.exceptions.json_not_found'
+handler500 = 'common.exceptions.json_server_error'

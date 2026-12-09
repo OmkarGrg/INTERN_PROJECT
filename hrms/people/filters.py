@@ -49,6 +49,7 @@ class EmployeeFilter(filters.FilterSet):
             | Q(person__middle_name__icontains=value)
             | Q(person__family_name__icontains=value)
             | Q(person__preferred_name__icontains=value)
+            | Q(person__name_local__icontains=value)
         )
 
     def filter_query(self, queryset, name, value):
@@ -58,6 +59,7 @@ class EmployeeFilter(filters.FilterSet):
             | Q(person__middle_name__icontains=value)
             | Q(person__family_name__icontains=value)
             | Q(person__preferred_name__icontains=value)
+            | Q(person__name_local__icontains=value)
             | Q(work_email__icontains=value)
         )
 

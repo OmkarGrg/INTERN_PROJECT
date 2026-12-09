@@ -4,16 +4,30 @@
 
 The Human Resource Management System (HRMS) is a web-based application developed using Django and PostgreSQL. The project aims to manage employee information and support different HR-related activities.
 
-This project is being developed as part of an internship.
+This project is being developed as part of an internship by a team of three.
+
+### Team and Progress
+
+| Who | Work | Pull request |
+|---|---|---|
+| Omkar | Days 1-3: project setup, tenant model, PostgreSQL, people models, employment and number sequence, encryption helpers | - |
+| Omkar | Hire API (`POST /v1/employees/`) | #1 |
+| Rijan | Day 4-5: employee list and detail API | #2 |
+| Rijan | Day 5: personal details and nested records API | #3 |
+| Rijan | Day 6: standard API error format | #4 |
+| Romiya | Day 7: acceptance tests | #5 |
+| Romiya | 15a People schema and APIs | #6 |
+| Rijan | Devanagari name search fix and this README update | - |
 
 ## Technologies Used
 
 - **Backend:** Python, Django
-- **API Framework:** Django REST Framework
+- **API Framework:** Django REST Framework, django-filter
 - **Database:** PostgreSQL 18.7
 - **Database Driver:** Psycopg 3
 - **Encryption Library:** Cryptography (Fernet)
 - **Hashing:** Python HMAC and SHA-256
+- **Testing:** Django test runner and pytest (pytest-django)
 - **Version Control:** Git and GitHub
 - **IDE:** Visual Studio Code
 
@@ -22,26 +36,32 @@ This project is being developed as part of an internship.
 ```text
 INTERN_PROJECT/
 │
-├── venv/
-│
 ├── hrms/
 │   ├── common/
 │   │   ├── migrations/
 │   │   ├── crypto.py
+│   │   ├── exceptions.py
 │   │   ├── models.py
 │   │   ├── tenant.py
-│   │   └── tests.py
+│   │   ├── tests.py
+│   │   └── test_exceptions.py
 │   │
 │   ├── people/
 │   │   ├── migrations/
+│   │   ├── api_errors.py
+│   │   ├── filters.py
+│   │   ├── pagination.py
 │   │   ├── models.py
 │   │   ├── serializers.py
 │   │   ├── record_serializers.py
 │   │   ├── record_views.py
-│   │   ├── api_errors.py
 │   │   ├── views.py
 │   │   ├── urls.py
-│   │   └── tests.py
+│   │   ├── tests.py
+│   │   ├── test_records.py
+│   │   ├── test_name_search.py
+│   │   ├── test_day7_acceptance.py
+│   │   └── test_15a_acceptance.py
 │   │
 │   ├── employment/
 │   │   ├── migrations/
@@ -52,7 +72,7 @@ INTERN_PROJECT/
 │   │   ├── settings.py
 │   │   └── urls.py
 │   │
-│   ├── db.sqlite3
+│   ├── pytest.ini
 │   └── manage.py
 │
 ├── .gitignore
@@ -302,7 +322,7 @@ The following checks completed successfully:
 Added one standard error format for the API.
 
 ```json
-{"error": "people.employee_not_found", "message": "Employee not found."}
+{"error": "common.not_found", "message": "Employee not found."}
 ```
 
 - Every error from `/v1/` has an `error` code and a `message`.
@@ -320,14 +340,15 @@ Added one standard error format for the API.
 | 400 | `common.malformed_request` | Request body is not valid JSON |
 | 401 | `common.not_authenticated` | Login required (login is not added yet) |
 | 403 | `common.forbidden` | No permission (permissions are not added yet) |
-| 404 | `people.employee_not_found` | Employee does not exist or belongs to another tenant |
+| 404 | `common.not_found` | Employee detail (`/employees/<id>/`) or person (`/persons/<id>/...`) not found, or in another tenant. Also unknown URLs |
+| 404 | `people.employee_not_found` | Employee not found on `/employees/<id>/personal/` and nested record routes |
 | 404 | `people.record_not_found` | Address, contact, dependant, document or bank account not found |
-| 404 | `common.not_found` | URL does not exist |
 | 405 | `common.method_not_allowed` | Request method is not allowed for this URL |
 | 406 | `common.not_acceptable` | Response format cannot be provided |
 | 409 | `common.idempotency_conflict` | Same `Idempotency-Key` used with a different payload |
 | 409 | `common.request_in_progress` | Same `Idempotency-Key` is still being processed |
 | 409 | `common.database_conflict` | Database conflict with no more specific code |
+| 200 | `people.nepali_mobile_format` | Warning only (not an error): mobile number does not look like a Nepali number, hire still works |
 | 409 | `people.duplicate_identity` | Identity document already exists |
 | 409 | `people.duplicate_bank_account` | Bank account already exists |
 | 409 | `people.address_overlap` | Address dates overlap another address of the same type |
@@ -340,7 +361,7 @@ Added one standard error format for the API.
 
 **Pending Work:**
 
-- V-CHR validation rules (V-CHR-01, 02, 03, 04, 05, 09, 13, 16). The rule list was not available, so these are not built yet.
+- V-CHR-04, 13 and 16: the rule text is not confirmed yet. V-CHR-01, 02, 03, 05 and 09 (given_name, age, PAN, hire_date, probation) are covered by the hire serializer and the Day 7 acceptance tests.
 
 ## Database Configuration
 
@@ -420,7 +441,7 @@ Open the following URL in your browser:
 http://127.0.0.1:8000/v1/
 ```
 
-## Employee List and Detail API
+### 13. Employee List and Detail API (Day 4-5)
 
 Both requests need the `X-Tenant-Id` header.
 
@@ -431,9 +452,11 @@ Both requests need the `X-Tenant-Id` header.
 
 **Filters:** `status`, `worker_type`, `employee_number`, `name`, `hire_date_from`, `hire_date_to`, `legal_entity_id`, `position_id`, `location_id`, `manager_employment_id`, `grade_id`
 
+**Search:** `q` searches the English name, preferred name, Devanagari name (`name_local`) and work email. `name` searches the name fields, including `name_local`. A person with only a Devanagari name can be hired, and can be found by typing in either script (EC-11).
+
 **Cursor pagination:** 20 records per page. Use `page_size` to change it (maximum 100). Open the `next` or `previous` URL to move between pages.
 
-## Personal Details and Records API
+### 14. Personal Details and Records API (Day 5)
 
 All requests need the `X-Tenant-Id` header. `<id>` is the employee id.
 
@@ -469,7 +492,7 @@ Five record types belong to the employee. Each has the same requests:
 - Nepal PAN numbers are cleaned before the duplicate check, so `123-456-789` and `123456789` are the same number.
 - `verified_status` and bank account `status` cannot be set through this API.
 - Nominee shares of one person cannot add up to more than 100.
-- Errors: `400` bad data or missing tenant, `404` employee or record not found, `409` conflict (overlapping dates, duplicate number, repeated emergency priority).
+- Errors: `400` bad data or missing tenant, `404` employee or record not found (code depends on the route, see the error table), `409` conflict (overlapping dates, duplicate number, repeated emergency priority).
 
 ## Running Tests
 
@@ -491,6 +514,23 @@ To run all project tests:
 python manage.py test
 ```
 
+To run the tests with pytest (from the `hrms` folder):
+
+```powershell
+python -m pytest
+```
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `common/tests.py` | 4 | Tenant and encryption helpers |
+| `common/test_exceptions.py` | 12 | Standard error format (Day 6) |
+| `people/tests.py` | 22 | Hire API, list and detail |
+| `people/test_records.py` | 49 | Personal details and nested records |
+| `people/test_day7_acceptance.py` | 21 | Day 7 acceptance tests |
+| `people/test_15a_acceptance.py` | 22 | 15a People API |
+| `people/test_name_search.py` | 3 | Devanagari name and search |
+| **Total** | **133** | |
+
 ## Django System Check
 
 To check the project configuration:
@@ -505,7 +545,28 @@ To check whether any model migrations are missing:
 python manage.py makemigrations --check --dry-run
 ```
 
-The latest full project test run completed successfully with 87 tests passing.
+The latest full project test run completed successfully with 133 tests passing.
+
+## Acceptance Criteria Status
+
+| # | Criterion | Status |
+|---|---|---|
+| 1 | Create person and employment with `POST /employees`, read on list and detail | Done |
+| 2 | Future hire with no workflow gives `PRE_HIRE` and an employee number (TC-CHR-001) | Done |
+| 3 | Name only in Devanagari accepted, search covers both scripts (EC-11) | Done |
+| 4 | Duplicate PAN with different spacing gives `409 people.duplicate_identity` (TC-CHR-009) | Done |
+| 5 | given_name, age, PAN, hire_date and probation rules (V-CHR-01, 02, 03, 05, 09) | Done |
+| 6 | Address, emergency contact and dependant CRUD | Done |
+| 7 | Every row has `tenant_id` | Done |
+
+## Known Issues and Open Items
+
+- No login or permission checks yet (`401` and `403` are reserved).
+- `404` error codes differ between `/employees/<id>/` (`common.not_found`) and the personal and nested routes (`people.employee_not_found`).
+- The hire response returns the employee `id` as a string. List and detail return an integer.
+- `hrms/db.sqlite3` and some `.pyc` files are tracked in Git and should be removed and added to `.gitignore`.
+- V-CHR-04, 13 and 16 rule text is not confirmed.
+- No audit trail for data changes yet.
 
 ## GitHub Repository
 
@@ -565,8 +626,9 @@ curl.exe -H "X-Tenant-Id: <tenant-uuid>" `
 ```
 
 Missing or invalid tenant IDs return `400 common.tenant_required`. A person
-or employee that is not visible to the current tenant returns
-`404 common.not_found`.
+or employee that is not visible to the current tenant returns a `404`
+(`common.not_found` on employee detail and person routes,
+`people.employee_not_found` on employee nested routes).
 
 ### C. Running tests
 

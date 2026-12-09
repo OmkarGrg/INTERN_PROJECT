@@ -378,7 +378,7 @@ For Windows PowerShell:
 ### 4. Install Dependencies
 
 ```powershell
-python -m pip install django djangorestframework django-filter "psycopg[binary]" cryptography
+python -m pip install django djangorestframework django-filter "psycopg[binary]" cryptography pytest pytest-django
 ```
 
 ### 5. Configure Environment Variables
@@ -510,3 +510,109 @@ The latest full project test run completed successfully with 87 tests passing.
 ## GitHub Repository
 
 [HRMS Internship Project – GitHub](https://github.com/OmkarGrg/INTERN_PROJECT)
+
+## 15a Core HR – People API
+
+This implementation extends the existing People models and hire/read APIs for
+the 15a Core HR slice. It includes tenant-scoped employee hire, employee reads,
+personal details, and person-owned records. The API uses the existing common
+error format and requires an `X-Tenant-Id` header on People endpoints.
+
+### A. PostgreSQL setup and migrations
+
+Use PostgreSQL and Psycopg 3. Create the `hrms_db` database before applying
+migrations. PostgreSQL must allow the application user to create the test
+database used by Django's test runner.
+
+Configure these environment variables in the local environment; do not put
+their values in source control:
+
+- `DB_PASSWORD`
+- `DJANGO_SECRET_KEY`
+- `HRMS_ENCRYPTION_KEY`
+- `HRMS_HMAC_KEY`
+
+In PowerShell, create the database if needed and apply the schema:
+
+```powershell
+createdb -U postgres hrms_db
+python manage.py makemigrations
+python manage.py migrate
+```
+
+The common migration enables PostgreSQL's `btree_gist` extension used by the
+date-range exclusion constraints. Existing address and bank dates are migrated
+into half-open PostgreSQL `DateRangeField` values (`[from, to)`).
+
+Tenant validation policy can be configured in Django Admin using
+`PeopleTenantSettings` for `min_working_age`, `max_probation_days`,
+`max_retro_days`, `allowed_work_email_domains`, and
+`legal_entity_start_dates`.
+
+### B. Tenant header
+
+Send a tenant UUID with each API request:
+
+```http
+X-Tenant-Id: <tenant-uuid>
+```
+
+Example:
+
+```powershell
+curl.exe -H "X-Tenant-Id: <tenant-uuid>" `
+  "http://127.0.0.1:8000/v1/employees/?status=ACTIVE"
+```
+
+Missing or invalid tenant IDs return `400 common.tenant_required`. A person
+or employee that is not visible to the current tenant returns
+`404 common.not_found`.
+
+### C. Running tests
+
+Run the complete pytest suite and Django suite from `hrms/`:
+
+```powershell
+python -m pytest -v
+python manage.py test
+```
+
+Both runners use the configured PostgreSQL backend. The PostgreSQL user needs
+permission to create and drop Django's test database. Set the required
+environment variables before running tests; never use production secrets as
+test values.
+
+### D. API endpoints
+
+All endpoints are under `/v1/` and tenant-scoped.
+
+| Method and path | Purpose |
+|---|---|
+| `POST /employees/` | Create an employee hire. Requires `Idempotency-Key`; accepts `person`, `identity_documents` (also supported under `person` for older clients), `employment`, `job`, `reason_code`, and `custom`. Unsupported non-empty compensation data is rejected rather than discarded. |
+| `GET /employees/` | Cursor-paginated employee list. Filters include `status`, `worker_type`, `legal_entity_id`, `org_unit_id`, `location_id`, `manager_id`, `q`, `updated_since`, and `effective_date`, along with the earlier employee filters. |
+| `GET /employees/{employment_id}/` | Tenant-scoped employee detail. Supports `effective_date`, comma-separated `fields`, and `expand=manager,position,org_unit,location`. |
+| `GET /employees/{employment_id}/personal/` | Read personal details. |
+| `PATCH /employees/{employment_id}/personal/` | Update personal details with optimistic `version` checking. |
+| `GET /persons/{person_id}/personal/` | Read personal details by person ID. |
+| `PATCH /persons/{person_id}/personal/` | Update personal details by person ID. |
+| `GET/POST /persons/{person_id}/{record}/` | List or create addresses, emergency contacts, dependants, identity documents, and bank accounts. |
+| `GET/PATCH/DELETE /persons/{person_id}/{record}/{record_id}/` | Read, update, or delete an owned record. |
+
+The existing employee-nested record routes remain available for compatibility.
+Cursor pages default to 20 results and allow up to 100. `include_descendants`
+is not implemented; requesting descendant expansion returns a validation error
+until Group 2 organization APIs are integrated.
+
+### E. Group 2 integration and backlog
+
+No Group 2 Organization or LegalEntity API is present in this repository yet.
+The current `legal_entity_id`, `org_unit_id`, `position_id`, `location_id`,
+`manager_employment_id`, and `grade_id` values are UUID references, not hard
+foreign keys. Tenant policy can temporarily provide legal-entity start dates
+for hire-date validation. Replace these stubs with Group 2 relations and
+descendant/start-date lookups when those APIs become available.
+
+This slice does not implement approval workflows, headcount or manager
+validation, effective-dating history/ripple, job changes, terminations APIs,
+ESS, documents, imports, or KMS integration. Compensation remains unsupported
+until its schema is confirmed.

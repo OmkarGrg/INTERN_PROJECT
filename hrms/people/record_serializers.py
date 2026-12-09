@@ -14,6 +14,7 @@ from people.models import (
     Dependant,
     EmergencyContact,
     IdentityDocument,
+    PeopleTenantSettings,
     Person,
 )
 
@@ -121,13 +122,15 @@ class PersonalSerializer(serializers.ModelSerializer):
     def validate_given_name(self, value):
         value = value.strip()
 
-        if not value:
-            raise serializers.ValidationError("Given name is required.")
-
-        if not re.fullmatch(r"[A-Za-z .'-]+", value):
+        if not value or not all(
+            unicodedata.category(char)[0] in {"L", "M"}
+            or char.isspace()
+            or char in ".'-’"
+            for char in value
+        ):
             raise serializers.ValidationError(
-                "Given name may contain English letters, spaces, "
-                "periods, apostrophes and hyphens only."
+                "Given name must contain Unicode letters, spaces, "
+                "periods, apostrophes or hyphens only."
             )
 
         return value
@@ -138,10 +141,19 @@ class PersonalSerializer(serializers.ModelSerializer):
     def validate_date_of_birth(self, value):
         # Age is checked on the first hire date, or today if none.
         reference = self.context.get("hire_date") or date.today()
+        policy = PeopleTenantSettings.objects.filter(
+            tenant_id=self.context["tenant_id"]
+        ).first()
+        minimum_working_age = (
+            policy.min_working_age
+            if policy
+            else getattr(settings, "PEOPLE_MIN_WORKING_AGE", 18)
+        )
 
-        if not 18 <= age_on(value, reference) <= 80:
+        if not minimum_working_age <= age_on(value, reference) <= 80:
             raise serializers.ValidationError(
-                "Employee age at hire must be between 18 and 80."
+                "Employee age at hire must be between "
+                f"{minimum_working_age} and 80."
             )
 
         return value

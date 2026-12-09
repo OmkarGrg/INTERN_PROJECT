@@ -28,7 +28,7 @@ from .record_serializers import (
 
 
 class EmployeeScopedMixin:
-    """Find the tenant and the employee from the URL before any work."""
+    """Resolve a tenant-scoped employee or person from the URL."""
 
     tenant_id = None
     employment = None
@@ -46,21 +46,31 @@ class EmployeeScopedMixin:
                 "A valid X-Tenant-Id header is required."
             )
 
-        # Same 404 for "missing" and "belongs to another tenant".
-        self.employment = Employment.objects.filter(
-            pk=kwargs["employee_id"],
-            tenant_id=self.tenant_id,
-            person__tenant_id=self.tenant_id
-        ).select_related("person").first()
+        if "person_id" in kwargs:
+            self.person = Person.objects.filter(
+                pk=kwargs["person_id"],
+                tenant_id=self.tenant_id,
+            ).first()
+            error_code = "common.not_found"
+            message = "Person not found."
+        else:
+            self.employment = Employment.objects.filter(
+                pk=kwargs["employee_id"],
+                tenant_id=self.tenant_id,
+                person__tenant_id=self.tenant_id
+            ).select_related("person").first()
+            self.person = (
+                self.employment.person if self.employment else None
+            )
+            error_code = "people.employee_not_found"
+            message = "Employee not found."
 
-        if not self.employment:
+        if not self.person:
             raise ApiError(
                 status.HTTP_404_NOT_FOUND,
-                "people.employee_not_found",
-                "Employee not found."
+                error_code,
+                message,
             )
-
-        self.person = self.employment.person
 
     def serializer_context(self):
         return {
@@ -86,14 +96,14 @@ class PersonalView(EmployeeScopedMixin, APIView):
 
     http_method_names = ["get", "patch", "head", "options"]
 
-    def get(self, request, employee_id):
+    def get(self, request, employee_id=None, person_id=None):
         serializer = PersonalSerializer(
             self.person, context=self.serializer_context()
         )
 
         return Response(serializer.data)
 
-    def patch(self, request, employee_id):
+    def patch(self, request, employee_id=None, person_id=None):
         with transaction.atomic():
             # Lock the row so two edits cannot overwrite each other.
             person = Person.objects.select_for_update().get(

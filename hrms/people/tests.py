@@ -426,7 +426,7 @@ class EmployeeReadAPITests(TestCase):
                 self.assertEqual(response.status_code, 404)
                 self.assertEqual(
                     response.data["error"],
-                    "people.employee_not_found"
+                    "common.not_found"
                 )
 
     def test_tenant_header_is_required(self):

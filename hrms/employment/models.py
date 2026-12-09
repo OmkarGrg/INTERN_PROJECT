@@ -1,5 +1,6 @@
 
 from django.db import models
+from django.db.models.functions import Lower
 from common.models import TenantModel
 from people.models import Person
 
@@ -82,6 +83,9 @@ class Employment(TenantModel):
     )
 
     is_primary = models.BooleanField(default=True)
+    org_unit_id = models.UUIDField(null=True, blank=True, db_index=True)
+    termination_date = models.DateField(null=True, blank=True)
+    termination_reason = models.CharField(max_length=255, blank=True)
 
     class Meta:
         db_table = 'employment_employment'
@@ -92,8 +96,20 @@ class Employment(TenantModel):
             ),
             models.UniqueConstraint(
                 fields=['tenant_id', 'person'],
-                condition=models.Q(is_primary=True),
+                condition=(
+                    models.Q(is_primary=True) &
+                    ~models.Q(status__in=['TERMINATED', 'CANCELLED'])
+                ),
                 name='unique_primary_employment_per_person'
+            ),
+            models.UniqueConstraint(
+                models.F('tenant_id'),
+                Lower('work_email'),
+                condition=(
+                    models.Q(status__in=['ACTIVE', 'PRE_HIRE']) &
+                    ~models.Q(work_email='')
+                ),
+                name='unique_active_work_email_per_tenant',
             ),
             models.CheckConstraint(
                 condition=(
@@ -105,6 +121,23 @@ class Employment(TenantModel):
             models.CheckConstraint(
                 condition=models.Q(fte__gt=0) & models.Q(fte__lte=1),
                 name='employment_fte_check'
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(probation_end_date__isnull=True) |
+                    models.Q(probation_end_date__gte=models.F('hire_date'))
+                ),
+                name='employment_probation_date_check',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(status='TERMINATED') |
+                    (
+                        models.Q(termination_date__isnull=False) &
+                        ~models.Q(termination_reason='')
+                    )
+                ),
+                name='employment_termination_details_check',
             ),
         ]
 

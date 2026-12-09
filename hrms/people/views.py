@@ -1,10 +1,12 @@
 
 import hashlib
 import json
+import re
+from datetime import date
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.http import Http404, JsonResponse
+from django.http import JsonResponse
 from django_filters.rest_framework import DjangoFilterBackend
 
 from rest_framework.generics import ListAPIView, RetrieveAPIView
@@ -45,6 +47,10 @@ def tenant_required_response():
         },
         status=status.HTTP_400_BAD_REQUEST
     )
+
+
+def is_nepali_mobile_warning(phone):
+    return bool(re.fullmatch(r"\+9779\d{9}", phone or ""))
 
 
 class TenantEmployeeMixin:
@@ -228,6 +234,28 @@ class EmployeeHireView(TenantEmployeeMixin, ListAPIView):
                         "hire_date": employment.hire_date.isoformat()
                     }
                 }
+                warnings = []
+                if (
+                    is_nepali_mobile_warning(
+                        serializer.validated_data["person"].get(
+                            "personal_phone", ""
+                        )
+                    )
+                    or is_nepali_mobile_warning(
+                        serializer.validated_data["employment"].get(
+                            "work_phone", ""
+                        )
+                    )
+                ):
+                    warnings.append({
+                        "code": "people.nepali_mobile_format",
+                        "message": (
+                            "Nepali mobile numbers should be reviewed "
+                            "against the tenant phone-format policy."
+                        ),
+                    })
+                if warnings:
+                    response_data["warnings"] = warnings
 
                 # Store the response for future retries.
                 record.response_data = response_data
@@ -257,7 +285,20 @@ class EmployeeHireView(TenantEmployeeMixin, ListAPIView):
                 status=status.HTTP_409_CONFLICT
             )
 
-        except IntegrityError:
+        except IntegrityError as exc:
+            constraint_name = getattr(
+                getattr(exc.__cause__, "diag", None),
+                "constraint_name",
+                "",
+            )
+            if constraint_name == "unique_identity_document_per_tenant":
+                return Response(
+                    {
+                        "error": "people.duplicate_identity",
+                        "message": "This identity document already exists.",
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
             return Response(
                 {
                     "error": "common.database_conflict",
@@ -278,16 +319,87 @@ class EmployeeDetailView(TenantEmployeeMixin, RetrieveAPIView):
         if not get_tenant_id(request):
             return tenant_required_response()
 
-        try:
-            employee = self.get_object()
-        except Http404:
-            # Same reply for "missing" and "belongs to another tenant".
+        employee_id = kwargs["pk"]
+        queryset = self.get_queryset()
+        employee = queryset.filter(pk=employee_id).first()
+        if not employee:
             return Response(
                 {
-                    "error": "people.employee_not_found",
+                    "error": "common.not_found",
                     "message": "Employee not found."
                 },
                 status=status.HTTP_404_NOT_FOUND
             )
 
-        return Response(self.get_serializer(employee).data)
+        effective_date = request.query_params.get("effective_date")
+        if effective_date:
+            try:
+                as_of = date.fromisoformat(effective_date)
+            except ValueError:
+                return Response(
+                    {"effective_date": ["Enter a valid date."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if (
+                employee.hire_date > as_of
+                or (
+                    employee.termination_date
+                    and employee.termination_date < as_of
+                )
+                or employee.status == "CANCELLED"
+            ):
+                return Response(
+                    {
+                        "error": "common.not_found",
+                        "message": "Employee not found."
+                    },
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+        data = self.get_serializer(employee).data
+        requested_fields = request.query_params.get("fields")
+        if requested_fields:
+            selected = {
+                name.strip()
+                for name in requested_fields.split(",")
+                if name.strip()
+            }
+            unknown = selected.difference(data)
+            if unknown:
+                return Response(
+                    {"fields": [f"Unknown fields: {', '.join(sorted(unknown))}."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            data = {key: value for key, value in data.items() if key in selected}
+
+        expand = {
+            value.strip()
+            for value in request.query_params.get("expand", "").split(",")
+            if value.strip()
+        }
+        unsupported = expand.difference(
+            {"manager", "position", "org_unit", "location"}
+        )
+        if unsupported:
+            return Response(
+                {"expand": [f"Unsupported expansions: {', '.join(sorted(unsupported))}."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if "manager" in expand:
+            data["manager"] = (
+                {"id": str(employee.manager_employment_id)}
+                if employee.manager_employment_id
+                else None
+            )
+        for field, reference in (
+            ("position", employee.position_id),
+            ("org_unit", employee.org_unit_id),
+            ("location", employee.location_id),
+        ):
+            if field in expand:
+                data[field] = (
+                    {"id": str(reference)} if reference else None
+                )
+
+        return Response(data)

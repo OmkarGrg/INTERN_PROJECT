@@ -3,6 +3,8 @@ from django.db import models
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateRangeField
 from django.contrib.postgres.fields.ranges import RangeOperators
+from django.db.models.functions import Lower
+from psycopg.types.range import Range
 from common.models import TenantModel
 
 
@@ -50,13 +52,44 @@ class Person(TenantModel):
     photo_document_id = models.UUIDField(null=True, blank=True)
 
     custom = models.JSONField(default=dict, blank=True)
-    version = models.PositiveIntegerField(default=1)
-
     def __str__(self):
         return self.given_name
 
     class Meta:
         db_table = 'people_person'
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(given_name__regex=r'\S'),
+                name='person_given_name_not_blank',
+            ),
+        ]
+
+
+class PeopleTenantSettings(TenantModel):
+    """Tenant-scoped values used by People validation."""
+
+    min_working_age = models.PositiveSmallIntegerField(default=18)
+    max_probation_days = models.PositiveSmallIntegerField(default=180)
+    max_retro_days = models.PositiveIntegerField(null=True, blank=True)
+    allowed_work_email_domains = models.JSONField(default=list, blank=True)
+    legal_entity_start_dates = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = 'people_tenant_settings'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant_id'],
+                name='unique_people_settings_per_tenant',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(min_working_age__gte=1),
+                name='people_min_working_age_positive',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(max_probation_days__gte=1),
+                name='people_max_probation_days_positive',
+            ),
+        ]
 
 
 class IdentityDocument(TenantModel):
@@ -141,6 +174,7 @@ class Address(TenantModel):
 
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
+    valid_period = DateRangeField()
 
     country = models.CharField(max_length=100)
     province = models.CharField(max_length=100, blank=True)
@@ -169,17 +203,25 @@ class Address(TenantModel):
                     ('person', RangeOperators.EQUAL),
                     ('address_type', RangeOperators.EQUAL),
                     (
-                        models.Func(
-                            models.F('valid_from'),
-                            models.F('valid_to'),
-                            function='DATERANGE',
-                            output_field=DateRangeField(),
-                        ),
+                        'valid_period',
                         RangeOperators.OVERLAPS,
                     ),
                 ],
             ),
         ]
+
+    def save(self, *args, **kwargs):
+        if self.valid_from:
+            self.valid_period = Range(
+                self.valid_from,
+                self.valid_to,
+                bounds='[)',
+            )
+        elif self.valid_period:
+            self.valid_from = self.valid_period.lower
+            self.valid_to = self.valid_period.upper
+
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.address_type} - {self.person.given_name}"
@@ -286,6 +328,7 @@ class BankAccount(TenantModel):
 
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
+    valid_period = DateRangeField()
 
     bank_code = models.CharField(max_length=50)
     branch_code = models.CharField(max_length=50, blank=True)
@@ -301,7 +344,6 @@ class BankAccount(TenantModel):
         default='PENDING_VERIFICATION'
     )
 
-    created_by = models.UUIDField(null=True, blank=True)
     verified_by = models.UUIDField(null=True, blank=True)
 
     class Meta:
@@ -334,18 +376,26 @@ class BankAccount(TenantModel):
                 expressions=[
                     ('person', RangeOperators.EQUAL),
                     (
-                        models.Func(
-                            models.F('valid_from'),
-                            models.F('valid_to'),
-                            function='DATERANGE',
-                            output_field=DateRangeField(),
-                        ),
+                        'valid_period',
                         RangeOperators.OVERLAPS,
                     ),
                 ],
                 condition=~models.Q(status='REJECTED'),
             ),
         ]
+
+    def save(self, *args, **kwargs):
+        if self.valid_from:
+            self.valid_period = Range(
+                self.valid_from,
+                self.valid_to,
+                bounds='[)',
+            )
+        elif self.valid_period:
+            self.valid_from = self.valid_period.lower
+            self.valid_to = self.valid_period.upper
+
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.account_name} - {self.bank_code}"

@@ -34,6 +34,11 @@ urlpatterns = [
         record_views.PersonalView.as_view(),
         name='employee-personal'
     ),
+    path(
+        'persons/<int:person_id>/personal/',
+        record_views.PersonalView.as_view(),
+        name='person-personal'
+    ),
 ]
 
 for slug, name, list_view, detail_view in RECORD_URLS:
@@ -47,5 +52,18 @@ for slug, name, list_view, detail_view in RECORD_URLS:
             f'employees/<int:employee_id>/{slug}/<int:pk>/',
             detail_view.as_view(),
             name=f'{name}-detail'
+        ),
+    ]
+
+    urlpatterns += [
+        path(
+            f'persons/<int:person_id>/{slug}/',
+            list_view.as_view(),
+            name=f'person-{name}-list'
+        ),
+        path(
+            f'persons/<int:person_id>/{slug}/<int:pk>/',
+            detail_view.as_view(),
+            name=f'person-{name}-detail'
         ),
     ]

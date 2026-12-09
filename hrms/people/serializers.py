@@ -11,7 +11,32 @@ from rest_framework import serializers
 
 from common.crypto import encrypt_value, generate_blind_index
 from employment.models import Employment, NumberSequence
-from people.models import Person, IdentityDocument
+from people.models import IdentityDocument, PeopleTenantSettings, Person
+
+
+def valid_given_name(value):
+    value = value.strip()
+    return bool(value) and all(
+        unicodedata.category(char)[0] in {"L", "M"}
+        or char.isspace()
+        or char in ".'-’"
+        for char in value
+    )
+
+
+def get_people_tenant_settings(tenant_id):
+    return PeopleTenantSettings.objects.filter(tenant_id=tenant_id).first()
+
+
+def normalize_nepal_pan(value):
+    normalized = unicodedata.normalize("NFKC", value)
+    normalized = normalized.translate(str.maketrans("०१२३४५६७८९", "0123456789"))
+    normalized = re.sub(r"[\s-]", "", normalized)
+    if not re.fullmatch(r"\d{9}", normalized):
+        raise serializers.ValidationError(
+            "Nepal PAN must contain exactly 9 digits."
+        )
+    return normalized
 
 
 class IdentityDocumentSerializer(serializers.Serializer):
@@ -105,15 +130,10 @@ class PersonHireSerializer(serializers.Serializer):
     def validate_given_name(self, value):
         value = value.strip()
 
-        if not value:
+        if not valid_given_name(value):
             raise serializers.ValidationError(
-                "Given name is required."
-            )
-
-        if not re.fullmatch(r"[A-Za-z .'-]+", value):
-            raise serializers.ValidationError(
-                "Given name may contain English letters, spaces, "
-                "periods, apostrophes and hyphens only."
+                "Given name must contain Unicode letters, spaces, "
+                "periods, apostrophes or hyphens only."
             )
 
         return value
@@ -129,39 +149,16 @@ class PersonHireSerializer(serializers.Serializer):
     def validate(self, attrs):
         identity_documents = attrs.get("identity_documents", [])
 
-        devanagari_digits = "०१२३४५६७८९"
-        ascii_digits = "0123456789"
-
-        digit_translation = str.maketrans(
-            devanagari_digits,
-            ascii_digits
-        )
-
         for document in identity_documents:
             if document["doc_type"] == "NP_PAN":
-                normalized_number = unicodedata.normalize(
-                    "NFKC",
-                    document["number"]
-                )
-
-                normalized_number = normalized_number.translate(
-                    digit_translation
-                )
-
-                normalized_number = re.sub(
-                    r"[\s-]",
-                    "",
-                    normalized_number
-                )
-
-                if not re.fullmatch(r"\d{9}", normalized_number):
+                try:
+                    document["normalized_number"] = normalize_nepal_pan(
+                        document["number"]
+                    )
+                except serializers.ValidationError as exc:
                     raise serializers.ValidationError({
-                        "identity_documents": (
-                            "Nepal PAN must contain exactly 9 digits."
-                        )
+                        "identity_documents": exc.detail
                     })
-
-                document["normalized_number"] = normalized_number
 
         return attrs
 
@@ -241,8 +238,28 @@ class EmploymentHireSerializer(serializers.Serializer):
 
         return value
 
+    def validate_work_email(self, value):
+        policy = get_people_tenant_settings(self.context["tenant_id"])
+        domains = (
+            policy.allowed_work_email_domains
+            if policy
+            else getattr(settings, "PEOPLE_ALLOWED_WORK_EMAIL_DOMAINS", [])
+        )
+        if value and domains:
+            domain = value.rsplit("@", 1)[-1].lower()
+            if domain not in {item.lower() for item in domains}:
+                raise serializers.ValidationError(
+                    "Work email domain is not allowed for this tenant."
+                )
+        return value
+
 
 class JobHireSerializer(serializers.Serializer):
+    org_unit_id = serializers.UUIDField(
+        required=False,
+        allow_null=True,
+    )
+
     position_id = serializers.UUIDField(
         required=False,
         allow_null=True
@@ -286,6 +303,10 @@ class JobHireSerializer(serializers.Serializer):
 
 class EmployeeHireSerializer(serializers.Serializer):
     person = PersonHireSerializer()
+    identity_documents = IdentityDocumentSerializer(
+        many=True,
+        required=False,
+    )
     employment = EmploymentHireSerializer()
 
     job = JobHireSerializer(
@@ -312,6 +333,31 @@ class EmployeeHireSerializer(serializers.Serializer):
     def validate(self, attrs):
         person_data = attrs["person"]
         employment_data = attrs["employment"]
+        tenant_settings = get_people_tenant_settings(
+            self.context["tenant_id"]
+        )
+
+        root_documents = attrs.get("identity_documents", [])
+        nested_documents = person_data.get("identity_documents", [])
+        if root_documents and nested_documents:
+            raise serializers.ValidationError({
+                "identity_documents": (
+                    "Provide identity documents either at the root or "
+                    "inside person, not both."
+                )
+            })
+        if root_documents:
+            for document in root_documents:
+                if document["doc_type"] == "NP_PAN":
+                    try:
+                        document["normalized_number"] = normalize_nepal_pan(
+                            document["number"]
+                        )
+                    except serializers.ValidationError as exc:
+                        raise serializers.ValidationError({
+                            "identity_documents": exc.detail
+                        })
+            person_data["identity_documents"] = root_documents
 
         if attrs.get("compensation"):
             raise serializers.ValidationError({
@@ -327,11 +373,17 @@ class EmployeeHireSerializer(serializers.Serializer):
             (hire_date.month, hire_date.day) < (dob.month, dob.day)
         )
 
-        if age < 18 or age > 80:
+        minimum_working_age = (
+            tenant_settings.min_working_age
+            if tenant_settings
+            else getattr(settings, "PEOPLE_MIN_WORKING_AGE", 18)
+        )
+        if age < minimum_working_age or age > 80:
             raise serializers.ValidationError({
                 "person": {
                     "date_of_birth": (
-                        "Employee age at hire must be between 18 and 80."
+                        "Employee age at hire must be between "
+                        f"{minimum_working_age} and 80."
                     )
                 }
             })
@@ -348,10 +400,10 @@ class EmployeeHireSerializer(serializers.Serializer):
                 }
             })
 
-        max_retro_days = getattr(
-            settings,
-            "PEOPLE_MAX_RETRO_DAYS",
-            None
+        max_retro_days = (
+            tenant_settings.max_retro_days
+            if tenant_settings and tenant_settings.max_retro_days is not None
+            else getattr(settings, "PEOPLE_MAX_RETRO_DAYS", None)
         )
 
         if max_retro_days is not None:
@@ -361,6 +413,24 @@ class EmployeeHireSerializer(serializers.Serializer):
                         "hire_date": (
                             "Hire date exceeds the allowed "
                             "retroactive period."
+                        )
+                    }
+                })
+
+        legal_entity_id = employment_data.get("legal_entity_id")
+        entity_start_dates = (
+            tenant_settings.legal_entity_start_dates
+            if tenant_settings
+            else getattr(settings, "PEOPLE_LEGAL_ENTITY_START_DATES", {})
+        )
+        if legal_entity_id:
+            entity_start = entity_start_dates.get(str(legal_entity_id))
+            if entity_start and hire_date < date.fromisoformat(entity_start):
+                raise serializers.ValidationError({
+                    "employment": {
+                        "hire_date": (
+                            "Hire date cannot be earlier than the legal "
+                            "entity start date."
                         )
                     }
                 })
@@ -380,11 +450,17 @@ class EmployeeHireSerializer(serializers.Serializer):
                     }
                 })
 
-            if (probation_end_date - hire_date).days > 180:
+            max_probation_days = (
+                tenant_settings.max_probation_days
+                if tenant_settings
+                else getattr(settings, "PEOPLE_MAX_PROBATION_DAYS", 180)
+            )
+            if (probation_end_date - hire_date).days > max_probation_days:
                 raise serializers.ValidationError({
                     "employment": {
                         "probation_end_date": (
-                            "Probation period cannot exceed 180 days."
+                            "Probation period cannot exceed "
+                            f"{max_probation_days} days."
                         )
                     }
                 })
@@ -495,6 +571,7 @@ class EmployeeHireSerializer(serializers.Serializer):
             custom=employment_custom,
             position_id=job_data.get("position_id"),
             location_id=job_data.get("location_id"),
+            org_unit_id=job_data.get("org_unit_id"),
             manager_employment_id=job_data.get(
                 "manager_employment_id"
             ),
@@ -558,12 +635,15 @@ class EmployeeDetailSerializer(EmployeeListSerializer):
             "location_id",
             "manager_employment_id",
             "grade_id",
+            "org_unit_id",
             "fte",
             "cost_allocation",
             "custom",
             "external_id",
             "reason_code",
             "is_primary",
+            "termination_date",
+            "termination_reason",
             "created_at",
             "updated_at",
         ]

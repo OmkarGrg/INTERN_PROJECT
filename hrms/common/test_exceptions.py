@@ -156,7 +156,7 @@ class ErrorResponseTests(TestCase):
             missing_tenant.data["error"], "common.tenant_required"
         )
         self.assertEqual(
-            not_found.data["error"], "people.employee_not_found"
+            not_found.data["error"], "common.not_found"
         )
         self.assertEqual(bad_field.status_code, 400)
         self.assertIn("given_name", bad_field.data)

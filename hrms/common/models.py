@@ -5,7 +5,10 @@ from django.db import models
 class TenantModel(models.Model):
     tenant_id = models.UUIDField(db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.UUIDField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.UUIDField(null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
 
     class Meta:
         abstract = True

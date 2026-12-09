@@ -470,7 +470,7 @@ class Day7EmployeeReadAcceptanceTests(APITestCase):
                 self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
                 self.assertEqual(
                     response.data["error"],
-                    "people.employee_not_found",
+                    "common.not_found",
                 )
 
     def test_list_and_detail_require_valid_tenant_header(self):
